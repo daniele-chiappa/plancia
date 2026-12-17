@@ -79,13 +79,14 @@
   },
   "overrides": {
     "@microsoft/api-extractor": {
-      "minimatch": "^11.0.7"
+      "minimatch": "^11.0.10"
     },
     "editorconfig": {
-      "minimatch": "^11.0.7"
+      "minimatch": "^11.0.10"
     },
     "glob": {
-      "minimatch": "^11.0.7"
+      ".": "^14.0.7",
+      "minimatch": "^11.0.10"
     }
   }
 }
