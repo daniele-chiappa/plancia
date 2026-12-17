@@ -80,13 +80,18 @@
   "overrides": {
     "katex": "^0.18.9",
     "@microsoft/api-extractor": {
-      "minimatch": "^11.0.7"
+      "minimatch": "^11.0.10",
+      "semver": "^7.8.6"
+    },
+    "@rushstack/node-core-library": {
+      "semver": "^7.8.6"
     },
     "editorconfig": {
-      "minimatch": "^11.0.7"
+      "minimatch": "^11.0.10"
     },
     "glob": {
-      "minimatch": "^11.0.7"
+      ".": "^14.0.7",
+      "minimatch": "^11.0.10"
     }
   }
 }
