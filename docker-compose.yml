@@ -9,6 +9,10 @@
 #
 # Source is bind-mounted for hot reload; an anonymous volume keeps the
 # container's own node_modules (so the host's are never used inside the image).
+#
+# The ports are open on this machine only: a Vite dev server has no login,
+# and CVE-2026-140097 let whoever reached one run code on it. From another
+# machine, an SSH tunnel: ssh -L 5180:127.0.0.1:5180 <host>.
 
 services:
   playground:
@@ -16,7 +20,7 @@ services:
     container_name: plancia-playground
     command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "5173"]
     ports:
-      - "5180:5173"
+      - "127.0.0.1:5180:5173"
     volumes:
       - .:/app
       - /app/node_modules
@@ -29,7 +33,7 @@ services:
     container_name: plancia-configurator
     command: ["npx", "vite", "--config", "tools/configurator/vite.config.ts", "--host", "0.0.0.0", "--port", "5173"]
     ports:
-      - "5181:5173"
+      - "127.0.0.1:5181:5173"
     volumes:
       - .:/app
       - /app/node_modules
@@ -47,7 +51,7 @@ services:
       HOME: /tmp
     command: ["npx", "vite", "--config", "vite.playground.config.ts", "--host", "0.0.0.0", "--port", "5173"]
     ports:
-      - "5182:5173"
+      - "127.0.0.1:5182:5173"
     volumes:
       - .:/app
     restart: unless-stopped
@@ -64,7 +68,7 @@ services:
       HOME: /tmp
     command: ["npx", "vite", "--config", "vite.playground.config.ts", "--host", "0.0.0.0", "--port", "5173"]
     ports:
-      - "5183:5173"
+      - "127.0.0.1:5183:5173"
     volumes:
       - .:/app
     restart: unless-stopped
