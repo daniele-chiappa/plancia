@@ -240,6 +240,18 @@ describe('a choice in the editor', () => {
     w.unmount()
   })
 
+  it('writes a condition typed a key at a time in quotes that need no escapes', () => {
+    const typed = '{{ trigger.kind == "a" }}'
+    for (const [id, op] of [
+      ['kind', (v: string): PipelineOp => ({ op: 'setExit', id: 'kind', exit: 'icons', when: v })],
+      ['small', (v: string): PipelineOp => ({ op: 'setNodeField', id: 'small', field: 'when', value: v })],
+    ] as const) {
+      let src = editPipeline(FORK, op('')).source
+      for (let i = 1; i <= typed.length; i++) src = editPipeline(src, op(typed.slice(0, i))).source
+      expect(src.split('\n').find((l) => l.includes('trigger.kind')), id).toContain(`when: '${typed}'`)
+    }
+  })
+
   it('keeps the space typed before ==', async () => {
     const source = ref(FORK)
     const Host = defineComponent({ setup: () => () => h(PipelineEditor, { source: source.value, catalog: CATALOG, 'onUpdate:source': (s: string) => (source.value = s) }) })

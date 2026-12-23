@@ -30,7 +30,8 @@ A pipeline without a choice is read, drawn and written as before.
 ### Fixed
 
 - A space typed at the end of a node's condition stays in the field: it
-  went at once, so `{{ a == b }}` lost the one before `==`.
+  went at once, so `{{ a == b }}` lost the one before `==`. And one with a
+  text in it is written in single quotes, not with `\"`.
 
 ## [0.8.0] - unreleased
 

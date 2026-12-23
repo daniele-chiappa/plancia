@@ -463,8 +463,12 @@ class Editor {
       return
     }
     if (isScalar(cur) && text(cur) === value) return
-    if (isScalar(cur)) cur.value = value
-    else map.set(key, value)
+    if (isScalar(cur)) {
+      // Typed a key at a time, a condition had its quotes before the text it
+      // compares: single ones around the first ", instead of \".
+      if (cur.type === Scalar.QUOTE_DOUBLE && value.includes('"') && !/["\\]/.test(text(cur)) && !value.includes("'")) cur.type = Scalar.QUOTE_SINGLE
+      cur.value = value
+    } else map.set(key, value)
     this.touch()
   }
 
