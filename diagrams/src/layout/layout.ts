@@ -186,7 +186,9 @@ export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, La
     const own = byId.has(e.from) && byId.has(e.to) && !moved.has(e.from) && !moved.has(e.to)
     let points: Point[]
     let labelAt: Point | null = null
-    if (own && de?.points?.length) {
+    // From a port to the next rank the edge goes straight: dagre's points
+    // aim at the middle of the node.
+    if (own && de?.points?.length && !(fromPart && de.points.length <= 3)) {
       points = de.points.map((p) => ({ x: p.x, y: p.y }))
       // dagre ends an edge on the box; a rhombus or a circle is inside it.
       if (points.length >= 2) {

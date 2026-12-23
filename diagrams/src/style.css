@@ -883,6 +883,22 @@
   flex: 1;
   min-width: 0;
 }
+.pd-exit .pd-form__row,
+.pd-exits > .pd-form__row {
+  align-items: center;
+}
+.pd-exits .pd-form__row button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 0.4rem;
+  border: 1px solid var(--pd-border);
+  border-radius: 4px;
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
 .pd-exit__leads {
   margin: 0;
   font-size: 12px;

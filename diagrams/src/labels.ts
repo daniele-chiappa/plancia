@@ -420,7 +420,7 @@ export const DEFAULT_PIPELINE_LABELS: PipelineLabels = {
   exitInUse: 'Nodes start from this exit: take them off it first',
   exitLeads: 'Leads to',
   exitEnds: 'nothing: the run ends there',
-  exitTo: 'Lead to',
+  exitTo: 'Choose a node',
   exitConnect: 'Join',
   addExit: 'Add an exit',
   addFallback: 'Add the default exit',
