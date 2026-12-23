@@ -97,10 +97,10 @@ export function exprSuggestions(p: Pipeline, nodeId: string, catalog: NodeTypeIn
   return out
 }
 
-/** The {{ … }} being typed just before the cursor, or null: what to complete, and where it starts. */
+/** The reference being typed just before the cursor, after {{ or after a comparison's == or !=, or null: what to complete, and where it starts. */
 export function exprAt(text: string, cursor: number): { query: string; start: number } | null {
   const before = text.slice(0, cursor)
-  const m = /\{\{\s*([\w.]*)$/.exec(before)
+  const m = /\{\{\s*([\w.]*)$/.exec(before) ?? /\{\{(?:[^{}"']|"[^"{}]*"|'[^'{}]*')*?[=!]=\s*([\w.]*)$/.exec(before)
   if (!m) return null
   return { query: m[1]!, start: cursor - m[1]!.length }
 }
@@ -110,6 +110,11 @@ export function completeExpr(text: string, cursor: number, ref: string): { text:
   const at = exprAt(text, cursor)
   if (!at) return { text, cursor }
   const rest = text.slice(cursor)
+  // The left side of a comparison: the rest of it stays.
+  if (/^[\w.]*\s*[=!]=/.test(rest)) {
+    const head = text.slice(0, at.start) + ref
+    return { text: head + rest.replace(/^[\w.]*/, ''), cursor: head.length }
+  }
   const closed = /^[\w.]*\s*\}\}/.exec(rest)
   const tail = closed ? rest.slice(closed[0].length) : rest
   const head = text.slice(0, at.start)

@@ -69,6 +69,7 @@ const outputText = (o: unknown) => (o === undefined || o === null ? '' : typeof 
     />
     <div v-if="step && step.state" class="pd-pipeline__run" data-run-step>
       <strong>{{ step.id }}</strong> — {{ words.statuses[step.state.status] }}
+      <p v-if="step.state.note" class="pd-pipeline__note">{{ step.state.note }}</p>
       <p v-if="step.state.error" class="pd-pipeline__error">{{ step.state.error }}</p>
       <pre v-if="outputText(step.state.output)" class="pd-pipeline__output">{{ outputText(step.state.output) }}</pre>
     </div>

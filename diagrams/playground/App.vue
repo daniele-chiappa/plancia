@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 import { DiagramEditor, DiagramView, PipelineEditor, PipelineView, type DiagramLinkEvent } from '../src'
-import { CATALOG, PIPELINE, RUN } from './pipeline-sample'
+import { CATALOG, CHOICE_PIPELINE, CHOICE_RUN, PIPELINE, RUN } from './pipeline-sample'
 
 // Every valid example, then an editor: what an agent writes, as the page
 // draws it. The theme switch sets plancia's core variables, as a consumer
@@ -19,10 +19,12 @@ const editor = ref<InstanceType<typeof DiagramView> | null>(null)
 // ?edit=<example>: the editor on one example, its YAML shown as it changes.
 const editName = new URLSearchParams(location.search).get('edit')
 const edited = ref(examples.find((e) => editName && e.name.includes(editName))?.src ?? '')
-// ?pipeline: the pipeline editor, with a run (&run) or without.
+// ?pipeline: the pipeline editor, with a run (&run) or without; &choice, a pipeline with a choice.
 const pipelineMode = new URLSearchParams(location.search).has('pipeline')
 const withRun = new URLSearchParams(location.search).has('run')
-const pipelineSource = ref(PIPELINE)
+const forks = new URLSearchParams(location.search).has('choice')
+const pipelineSource = ref(forks ? CHOICE_PIPELINE : PIPELINE)
+const pipelineRun = forks ? CHOICE_RUN : RUN
 const notes = ['team/frontend', 'team/backend', 'team/pipelines/arrivals', 'gosidian/hot']
 async function linkSuggest(q: string) {
   return notes.filter((n) => n.includes(q)).map((n) => ({ label: n, link: `[[${n}]]` }))
@@ -55,10 +57,10 @@ function exportSvg() {
     </header>
     <section v-if="pipelineMode" class="pg-editor" data-pipeline>
       <h2>Pipeline editor</h2>
-      <PipelineEditor v-model:source="pipelineSource" :catalog="CATALOG" :run="withRun ? RUN : null" :height="460" />
+      <PipelineEditor v-model:source="pipelineSource" :catalog="CATALOG" :run="withRun ? pipelineRun : null" :height="460" />
       <pre class="pg-source" data-source>{{ pipelineSource }}</pre>
       <h2>Pipeline view</h2>
-      <PipelineView :source="pipelineSource" :catalog="CATALOG" :run="withRun ? RUN : null" />
+      <PipelineView :source="pipelineSource" :catalog="CATALOG" :run="withRun ? pipelineRun : null" />
     </section>
     <section v-else-if="editName" class="pg-editor" data-edit>
       <h2>Editor: {{ editName }}</h2>

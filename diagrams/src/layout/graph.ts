@@ -15,6 +15,8 @@ export interface GraphNode {
   group: string
   /** How deep in a tree (the root is 0); 0 in a flow. */
   depth: number
+  /** Named places under the node its edges start from (the exits of a pipeline's choice). */
+  ports?: string[]
 }
 
 export interface GraphEdge {
@@ -25,6 +27,8 @@ export interface GraphEdge {
   style: EdgeStyle
   /** Among the edges with the same ends, this one's order (0 first): how an edit names it. */
   nth: number
+  /** The port of `from` it starts at. */
+  port?: string
 }
 
 export interface GraphGroup {

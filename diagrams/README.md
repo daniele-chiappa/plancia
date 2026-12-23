@@ -160,12 +160,18 @@ each with its type (`use`), its settings (`with`) and the nodes it waits for
   the ends (`status`) and pipelines of `run`. The menu offers
   `TRIGGER_KINDS`, or the server's own list in `triggerKinds`; a trigger
   that is neither stays in it by its name.
-- `run` (`{status, steps: {id: {status, error, output, …}}}`) colours each
-  node by how it went, and a node's panel shows its error and output.
+- A `choice` node takes one of its named exits: it is a rhombus with its
+  exits under it, each with its dot, and a node starts from one with
+  `after: [kind.icons]`. Its panel lists the exits in the order they are
+  tried, with their conditions and what they lead to.
+- `run` (`{status, steps: {id: {status, error, output, note, …}}}`) colours
+  each node by how it went, and a node's panel shows its error, its output
+  and the page's `note` (why it was skipped); a choice shows the exit it
+  took.
 - `problems` are the page's (the server's checks of the text as it is);
   the package lists what it reads wrong itself, on its lines.
 - `editPipeline(source, ops)` (`addNode`, `connect`, `removeNode`,
-  `renameNode`, `setWith`, `setTrigger`, `move`…) keeps what it does not
+  `renameNode`, `setWith`, `setTrigger`, `addExit`, `move`…) keeps what it does not
   touch as written, as `editDiagram` does; `readPipeline`,
   `exprSuggestions` and `pipelineGraph` are the steps.
 

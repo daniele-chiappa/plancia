@@ -298,6 +298,27 @@ export interface PipelineLabels extends FlowA11yLabels {
   yes: string
   no: string
   exprHint: string
+  /** A choice's exits, in its panel. */
+  exits: string
+  /** The case tried nth, from 1. */
+  exitCase: (n: number) => string
+  exitFallback: string
+  exitTaken: string
+  exitName: string
+  exitWhen: string
+  exitUp: string
+  exitDown: string
+  exitRemove: string
+  /** Why an exit does not go: a node starts from it. */
+  exitInUse: string
+  /** The nodes that start from an exit. */
+  exitLeads: string
+  exitEnds: string
+  exitTo: string
+  exitConnect: string
+  addExit: string
+  addFallback: string
+  exitsHint: string
 }
 
 export const DEFAULT_PIPELINE_LABELS: PipelineLabels = {
@@ -387,4 +408,21 @@ export const DEFAULT_PIPELINE_LABELS: PipelineLabels = {
   yes: 'Yes',
   no: 'No',
   exprHint: 'Type {{ for the values of the trigger, the run and the nodes before this one.',
+  exits: 'Exits',
+  exitCase: (n) => `Case ${n}`,
+  exitFallback: 'When no case is true',
+  exitTaken: 'taken in this run',
+  exitName: 'Name of the exit',
+  exitWhen: 'Condition',
+  exitUp: 'Try earlier',
+  exitDown: 'Try later',
+  exitRemove: 'Remove the exit',
+  exitInUse: 'Nodes start from this exit: take them off it first',
+  exitLeads: 'Leads to',
+  exitEnds: 'nothing: the run ends there',
+  exitTo: 'Lead to',
+  exitConnect: 'Join',
+  addExit: 'Add an exit',
+  addFallback: 'Add the default exit',
+  exitsHint: 'The first case that is true gives the exit; the nodes of the others are skipped.',
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { GraphNode } from '@vue-flow/core'
-import { curved, edgePath, type Box, type LaidEdge, type Point } from '../layout/layout'
+import { edgePath, joined, type Box, type LaidEdge, type Point } from '../layout/layout'
 import { LINE_HEIGHT } from '../layout/shapes'
 
 // An edge of the editor: it follows its nodes while they are dragged, so
@@ -26,7 +26,8 @@ const points = computed<Point[]>(() => {
     const r = { x: a.x + a.w, y: a.y + a.h / 2 }
     return [r, { x: r.x + 36, y: r.y }, { x: r.x + 36, y: a.y - 28 }, { x: a.x + a.w / 2, y: a.y - 28 }, { x: a.x + a.w / 2, y: a.y }]
   }
-  return curved(a, box(props.targetNode), props.data.edge.bend)
+  const { bend, fromPart, toPart } = props.data.edge
+  return joined(a, box(props.targetNode), bend, fromPart, toPart)
 })
 const d = computed(() => edgePath(points.value))
 const mid = computed(() => {

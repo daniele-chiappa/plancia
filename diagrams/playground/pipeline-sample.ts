@@ -35,6 +35,13 @@ const llmOut = {
 
 export const CATALOG: NodeTypeInfo[] = [
   {
+    type: 'choice',
+    group: 'base',
+    description: 'Takes one of its exits, the first whose case is true',
+    input_schema: { type: 'object', required: ['cases'], properties: { cases: { type: 'array' }, default: { type: 'string' }, end: { type: 'array' } } },
+    output_schema: { type: 'object', properties: { exit: { type: 'string', description: 'The exit taken' } } },
+  },
+  {
     type: 'note.read',
     group: 'base',
     description: 'Reads a note of the project',
@@ -101,6 +108,37 @@ export const CATALOG: NodeTypeInfo[] = [
     },
   },
 ]
+
+/** The playground's ?pipeline&choice: a choice, and a run that took one of its exits. */
+export const CHOICE_PIPELINE = `# Icons and photos are worked in two ways.
+trigger: {on: external}
+nodes:
+  - id: kind
+    use: choice
+    with:
+      cases:
+        - {exit: icons, when: '{{ trigger.images == "icons" }}'}
+        - {exit: photos, when: '{{ trigger.images == "photos" }}'}
+      default: other
+      end: [other]
+  - {id: small, use: note.read, after: [kind.icons], with: {path: prompts/icons}}
+  - {id: large, use: note.read, after: [kind.photos], with: {path: prompts/photos}}
+  - id: file
+    use: note.write
+    after: [small, large]
+    with: {path: "out/{{ kind.exit }}", body: "{{ small.body }}{{ large.body }}"}
+`
+
+export const CHOICE_RUN: RunState = {
+  id: 'r2',
+  status: 'done',
+  steps: {
+    kind: { status: 'done', output: { exit: 'icons' } },
+    small: { status: 'done' },
+    large: { status: 'skipped', note: 'kind took icons, this node starts from photos' },
+    file: { status: 'done' },
+  },
+}
 
 export const RUN: RunState = {
   id: 'r1',

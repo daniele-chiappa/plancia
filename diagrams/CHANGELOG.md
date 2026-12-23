@@ -3,6 +3,30 @@
 All notable changes to this package. It follows [Semantic Versioning](https://semver.org);
 its tags are `diagrams-vX.Y.Z`.
 
+## [Unreleased]
+
+### Added
+
+- The `choice` node of gosidian's pipelines (its IMP-187), which takes one
+  of its named exits: `<PipelineView>` and `<PipelineEditor>` draw it as a
+  rhombus with its exits in a row under it, and a node whose `after` names
+  an exit (`after: [kind.icons]`) hangs from it. In a run the exit taken is
+  marked. In the editor each exit has its dot to join from; the panel lists
+  the exits with their conditions, renames them (where a node starts from
+  them and where `{{ kind.exit == "icons" }}` names them), orders, adds and
+  removes them, joins them to a node without the mouse and says that the
+  run ends after one (`end`).
+- `editPipeline`: `addExit`, `renameExit`, `removeExit`, `setExit`,
+  `moveExit`; `connect` and `disconnect` take `kind.icons` as `from`.
+  `PipelineNode.exits`, `PipelineExit`, `CHOICE` and `splitAfter(entry)`.
+- `StepState.note`: what the page says of a step beside its status, as why
+  it was skipped.
+- The references are offered after the `==` or `!=` of an expression too,
+  and renaming a node renames it on that side.
+- `ports` in `GraphNode` and `port` in `GraphEdge` for `layoutGraph`.
+
+A pipeline without a choice is read, drawn and written as before.
+
 ## [0.8.0] - unreleased
 
 ### Added
