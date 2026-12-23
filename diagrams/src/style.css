@@ -851,7 +851,7 @@
   font-weight: 600;
 }
 .pd-pchoice__exit[data-missed] {
-  border-color: var(--pd-border);
+  border-color: var(--pd-muted);
   border-style: dashed;
   color: var(--pd-muted);
 }
@@ -903,10 +903,20 @@
   margin: 0;
   font-size: 12px;
 }
-.pd-exit__ends {
-  display: inline-flex;
+.pd-editor__panel .pd-exit__ends {
+  flex-direction: row;
   align-items: center;
-  gap: 0.25rem;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+/* The browser's own: the panel's fields have a background, which hides the
+   tick a page's forms styles draw. */
+.pd-editor__panel .pd-exit__ends input {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--pd-accent);
 }
 .pd-pipeline__note {
   margin: 0.3rem 0;

@@ -27,6 +27,11 @@ its tags are `diagrams-vX.Y.Z`.
 
 A pipeline without a choice is read, drawn and written as before.
 
+### Fixed
+
+- A space typed at the end of a node's condition stays in the field: it
+  went at once, so `{{ a == b }}` lost the one before `==`.
+
 ## [0.8.0] - unreleased
 
 ### Added

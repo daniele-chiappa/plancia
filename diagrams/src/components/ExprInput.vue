@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId, watch } from 'vue'
 import { completeExpr, exprAt, type ExprSuggestion } from '../pipeline/expr'
 
 // A text field of a pipeline node that offers the {{ }} references: typing
@@ -16,6 +16,20 @@ const props = defineProps<{
   field?: string
 }>()
 const emit = defineEmits<{ input: [value: string]; commit: [value: string] }>()
+
+// What the field shows: the value, but for the spaces at its ends that the
+// YAML does not keep. Without them a space before == would go as it is typed.
+const draft = ref(props.value)
+watch(
+  () => props.value,
+  (v) => {
+    if (v.trim() !== draft.value.trim()) draft.value = v
+  },
+)
+function commit() {
+  open.value = false
+  emit('commit', el.value!.value)
+}
 
 const uid = useId()
 const el = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
@@ -39,7 +53,8 @@ function refresh() {
 }
 
 function onInput(ev: Event) {
-  emit('input', (ev.target as HTMLInputElement).value)
+  draft.value = (ev.target as HTMLInputElement).value
+  emit('input', draft.value)
   refresh()
 }
 
@@ -47,7 +62,7 @@ async function choose(s: ExprSuggestion) {
   const e = el.value
   if (!e) return
   const r = completeExpr(e.value, e.selectionStart ?? e.value.length, s.ref)
-  e.value = r.text
+  e.value = draft.value = r.text
   emit('input', r.text)
   open.value = false
   await nextTick()
@@ -83,7 +98,7 @@ const listId = `${uid}-refs`
       class="pd-expr__input"
       :class="{ 'pd-expr__input--code': code }"
       :data-field="field"
-      :value="value"
+      :value="draft"
       :placeholder="placeholder"
       :aria-label="label"
       :rows="code ? 6 : 3"
@@ -94,14 +109,14 @@ const listId = `${uid}-refs`
       @input="onInput"
       @keydown="onKey"
       @click="refresh"
-      @blur="open = false; emit('commit', ($event.target as HTMLTextAreaElement).value)"
+      @blur="commit"
     />
     <input
       v-else
       ref="el"
       class="pd-expr__input"
       :data-field="field"
-      :value="value"
+      :value="draft"
       :placeholder="placeholder"
       :aria-label="label"
       spellcheck="false"
@@ -111,7 +126,7 @@ const listId = `${uid}-refs`
       @input="onInput"
       @keydown="onKey"
       @click="refresh"
-      @blur="open = false; emit('commit', ($event.target as HTMLInputElement).value)"
+      @blur="commit"
     />
     <ul v-if="open && shown.length" :id="listId" class="pd-expr__list" role="listbox">
       <li

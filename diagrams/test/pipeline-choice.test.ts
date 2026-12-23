@@ -240,6 +240,24 @@ describe('a choice in the editor', () => {
     w.unmount()
   })
 
+  it('keeps the space typed before ==', async () => {
+    const source = ref(FORK)
+    const Host = defineComponent({ setup: () => () => h(PipelineEditor, { source: source.value, catalog: CATALOG, 'onUpdate:source': (s: string) => (source.value = s) }) })
+    const w = mount(Host, { attachTo: document.body })
+    await settle()
+    await w.findAll('.vue-flow__node').find((n) => n.attributes('data-id') === 'kind')!.trigger('keydown', { key: 'Enter' })
+    await settle()
+    const field = w.find('.pd-exit[data-exit="icons"] [data-field="exit-when"]')
+    const el = field.element as HTMLInputElement
+    await field.setValue('{{ trigger.kind ')
+    await settle()
+    expect(el.value).toBe('{{ trigger.kind ')
+    await field.setValue('{{ trigger.kind == "a" }} ')
+    await settle()
+    expect(source.value).toContain(`when: '{{ trigger.kind == "a" }}'}`)
+    w.unmount()
+  })
+
   it('says beside a step what the page gives', async () => {
     const w = mount(PipelineView, { props: { source: FORK, catalog: CATALOG, run: RUN }, attachTo: document.body })
     await settle()
