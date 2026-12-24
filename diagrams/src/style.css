@@ -789,6 +789,138 @@
 .pd-pnode[data-editable] {
   cursor: grab;
 }
+/* A choice: a rhombus with its id, its exits in a row under it, each with
+   its dot. In a run the exit taken is filled, the others fade. */
+.pd-pchoice {
+  position: relative;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.pd-pchoice__body {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.pd-pchoice__body > :not(svg) {
+  position: relative;
+}
+.pd-pchoice__body .pd-pnode__id {
+  max-width: 70%;
+}
+.pd-pchoice__shape {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill: var(--pd-accent-soft);
+  stroke: var(--pd-accent);
+  stroke-width: 1.25;
+}
+.pd-pchoice[data-unknown] .pd-pchoice__shape {
+  stroke: var(--pd-warning);
+  stroke-dasharray: 5 3;
+}
+.pd-pchoice[data-status='done'] .pd-pchoice__shape {
+  stroke: #1a7f37;
+}
+.pd-pchoice[data-status='failed'] {
+  background: none;
+}
+.pd-pchoice[data-status='failed'] .pd-pchoice__shape {
+  stroke: #cf222e;
+  fill: color-mix(in srgb, #cf222e 10%, var(--pd-node));
+}
+.pd-pchoice__exit {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--pd-accent);
+  border-radius: 999px;
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+.pd-pchoice__exit[data-taken] {
+  border-color: #1a7f37;
+  background: color-mix(in srgb, #1a7f37 22%, var(--pd-surface));
+  font-weight: 600;
+}
+.pd-pchoice__exit[data-missed] {
+  border-color: var(--pd-muted);
+  border-style: dashed;
+  color: var(--pd-muted);
+}
+.pd-exits {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.pd-exit {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.3rem 0.5rem 0.5rem;
+  border: 1px solid var(--pd-border);
+  border-radius: 6px;
+}
+.pd-exit[data-taken] {
+  border-color: #1a7f37;
+}
+.pd-exit legend {
+  padding: 0 0.25rem;
+  color: var(--pd-muted);
+  font-size: 12px;
+}
+.pd-exit [data-field='exit-name'],
+.pd-exit select {
+  flex: 1;
+  min-width: 0;
+}
+.pd-exit .pd-form__row,
+.pd-exits > .pd-form__row {
+  align-items: center;
+}
+.pd-exits .pd-form__row button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 0.4rem;
+  border: 1px solid var(--pd-border);
+  border-radius: 4px;
+  background: var(--pd-surface);
+  color: var(--pd-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.pd-exit__leads {
+  margin: 0;
+  font-size: 12px;
+}
+.pd-editor__panel .pd-exit__ends {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+/* The browser's own: the panel's fields have a background, which hides the
+   tick a page's forms styles draw. */
+.pd-editor__panel .pd-exit__ends input {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  accent-color: var(--pd-accent);
+}
+.pd-pipeline__note {
+  margin: 0.3rem 0;
+}
 @keyframes pd-pulse {
   50% {
     opacity: 0.35;

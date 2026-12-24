@@ -1,6 +1,6 @@
 import { LineCounter, parseDocument, isMap, isScalar, isSeq, type Node as YamlNode, type YAMLMap } from 'yaml'
 import type { LayoutPoint } from '../model/types'
-import { TRIGGER_ID, type Pipeline, type PipelineNode, type PipelineProblem } from './types'
+import { CHOICE, TRIGGER_ID, type Pipeline, type PipelineExit, type PipelineNode, type PipelineProblem } from './types'
 
 // A ```pipeline block read for its drawing and its editor: the trigger, the
 // nodes with their after (the node before when it is unset, as the server
@@ -18,6 +18,26 @@ export interface PipelineReadResult {
 }
 
 const str = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'string' ? v.trim() : String(v))
+
+/** An entry of after: the node, and the exit of a choice it starts from, '' for none. No id holds a dot. */
+export function splitAfter(entry: string): [node: string, exit: string] {
+  const i = entry.indexOf('.')
+  return i < 0 ? [entry, ''] : [entry.slice(0, i), entry.slice(i + 1)]
+}
+
+/** The exits of a choice, from its settings. */
+function readExits(w: Record<string, unknown>): PipelineExit[] {
+  const ends = Array.isArray(w.end) ? w.end.map(str) : []
+  const out: PipelineExit[] = []
+  const add = (name: string, when: string, fallback: boolean) => {
+    if (name && !out.some((e) => e.name === name)) out.push({ name, when, fallback, ends: ends.includes(name) })
+  }
+  for (const c of Array.isArray(w.cases) ? w.cases : []) {
+    if (c && typeof c === 'object') add(str((c as Record<string, unknown>).exit), str((c as Record<string, unknown>).when), false)
+  }
+  add(str(w.default), '', true)
+  return out
+}
 
 /** Reads the YAML of a ```pipeline block. */
 export function readPipeline(source: string): PipelineReadResult {
@@ -111,13 +131,26 @@ export function readPipeline(source: string): PipelineReadResult {
       onError: str(o.on_error),
       line,
     }
+    if (node.use === CHOICE) node.exits = readExits(node.with)
     pipeline.nodes.push(node)
   })
-  const ids = new Set(pipeline.nodes.map((n) => n.id))
+  const ids = new Map(pipeline.nodes.map((n) => [n.id, n]))
   for (const n of pipeline.nodes) {
-    for (const a of n.after) {
-      if (!ids.has(a)) problems.push({ line: n.line, message: `node ${n.id}: after names "${a}", which is not a node` })
-      else if (a === n.id) problems.push({ line: n.line, message: `node ${n.id}: it cannot come after itself` })
+    for (const entry of n.after) {
+      const [a, exit] = splitAfter(entry)
+      const exits = ids.get(a)?.exits?.map((e) => e.name)
+      const wrong = !ids.has(a)
+        ? `after names "${entry}", which is not a node`
+        : a === n.id
+          ? 'it cannot come after itself'
+          : exit && !exits
+            ? `after names "${entry}", but "${a}" has no exits: only a choice has them`
+            : exits && !exit
+              ? `it comes after the choice "${a}" without its exit: after: [${a}.<exit>], one or more of ${exits.join(', ')}`
+              : exits && !exits.includes(exit)
+                ? `after names "${entry}", but the choice "${a}" has no exit "${exit}" (${exits.join(', ')})`
+                : ''
+      if (wrong) problems.push({ line: n.line, message: `node ${n.id}: ${wrong}` })
     }
   }
 
@@ -141,7 +174,8 @@ export function ancestors(p: Pipeline, id: string): Set<string> {
   const byId = new Map(p.nodes.map((n) => [n.id, n]))
   const out = new Set<string>()
   const walk = (x: string) => {
-    for (const a of byId.get(x)?.after ?? []) {
+    for (const entry of byId.get(x)?.after ?? []) {
+      const [a] = splitAfter(entry)
       if (out.has(a)) continue
       out.add(a)
       walk(a)

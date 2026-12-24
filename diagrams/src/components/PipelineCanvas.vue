@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useId, watch } from 'vue'
 import { VueFlow, useVueFlow, ConnectionMode, type Connection, type Edge, type Node } from '@vue-flow/core'
 import { named, pressedOn, reachable, unreachable, useFlowA11y } from './flowA11y'
 import '@vue-flow/core/dist/style.css'
@@ -9,12 +9,13 @@ import EditEdge from './EditEdge.vue'
 import { pipelineGraph } from '../pipeline/graph'
 import { layoutGraph, type Laid } from '../layout/layout'
 import { createMeasure, type Measure } from '../layout/shapes'
+import { splitAfter } from '../pipeline/read'
 import { TRIGGER_ID, type NodeTypeInfo, type Pipeline, type RunState } from '../pipeline/types'
 import type { PipelineOp } from '../pipeline/edit'
 import type { LayoutPosition } from '../edit/edit'
 import type { PipelineLabels } from '../labels'
 
-/** What is selected on a pipeline's drawing. */
+/** What is selected on a pipeline's drawing; an edge's from is as after writes it, kind.icons for an exit. */
 export type PipelineSelection = { kind: 'node'; id: string } | { kind: 'edge'; from: string; to: string } | null
 
 // A pipeline drawn by Vue Flow: the trigger, the nodes and what they wait
@@ -49,9 +50,14 @@ const graph = computed(() => {
 // measure says, and a box at least wide enough for a short name.
 const wide = computed<Measure | null>(() => {
   const m = measure.value
-  return m ? (t: string) => Math.max(m(t) * 1.15, t.length * 7.4, 92) : null
+  return m ? (t: string) => Math.max(m(t) * 1.15, t.length * 7.4) : null
 })
-const laid = computed<Laid | null>(() => (wide.value ? layoutGraph(graph.value, wide.value, props.pipeline.layout ?? {}) : null))
+const laid = computed<Laid | null>(() => (wide.value ? layoutGraph(graph.value, wide.value, props.pipeline.layout ?? {}, 92) : null))
+/** The exit a choice took in the run shown. */
+const takenOf = (id: string) => {
+  const s = props.run?.steps[id]
+  return s?.status === 'done' ? (s.output as { exit?: string } | undefined)?.exit : undefined
+}
 
 const types = computed(() => new Map((props.catalog ?? []).map((t) => [t.type, t])))
 const isSelected = (id: string) => props.selection?.kind === 'node' && props.selection.id === id
@@ -67,6 +73,7 @@ const nodes = computed<Node[]>(() => {
     const info = types.value.get(pn?.use ?? '')
     const step = trigger ? undefined : props.run?.steps[ln.id]
     const name = trigger ? props.labels.trigger : ln.id
+    const exits = ln.ports?.length ? `: ${ln.ports.join(', ')}` : ''
     return {
       id: ln.id,
       type: 'pnode',
@@ -74,7 +81,7 @@ const nodes = computed<Node[]>(() => {
       draggable: !!props.editable,
       selectable: false,
       connectable: !!props.editable,
-      ...(props.editable ? reachable(`${name}, ${use}`, props.labels.nodeRole) : unreachable),
+      ...(props.editable ? reachable(`${name}, ${use}${exits}`, props.labels.nodeRole) : unreachable),
       data: {
         node: ln,
         id: name,
@@ -84,6 +91,7 @@ const nodes = computed<Node[]>(() => {
         unknown: !trigger && !!props.catalog?.length && !info,
         step,
         stepLabel: step ? props.labels.statuses[step.status] : undefined,
+        taken: ln.ports ? takenOf(ln.id) : undefined,
         editable: props.editable,
         selected: isSelected(ln.id),
       },
@@ -95,12 +103,14 @@ const edges = computed<Edge[]>(() => {
   const name = (id: string) => (id === TRIGGER_ID ? props.labels.trigger : id)
   return (laid.value?.edges ?? []).map((e) => {
     const s = props.selection
-    const selected = s?.kind === 'edge' && s.from === e.from && s.to === e.to
-    const said = props.labels.edgeName(name(e.from), name(e.to))
+    const after = e.port ? `${e.from}.${e.port}` : e.from
+    const selected = s?.kind === 'edge' && s.from === after && s.to === e.to
+    const said = props.labels.edgeName(name(after), name(e.to))
     return {
       id: e.id,
       source: e.from,
       target: e.to,
+      ...(e.port ? { sourceHandle: e.port } : {}),
       type: props.editable ? 'live' : 'routed',
       data: { edge: e, marker, selected },
       selectable: false,
@@ -109,7 +119,7 @@ const edges = computed<Edge[]>(() => {
   })
 })
 
-const { fitView, zoomIn, zoomOut, getNodes, screenToFlowCoordinate, onNodesInitialized } = useVueFlow(flowId)
+const { fitView, zoomIn, zoomOut, getNodes, screenToFlowCoordinate, onNodesInitialized, updateNodeInternals } = useVueFlow(flowId)
 useFlowA11y(flowId, () => props.labels)
 const fit = () => fitView({ padding: 0.08, maxZoom: 1 })
 let fitted = false
@@ -117,6 +127,16 @@ onNodesInitialized(() => {
   if (!fitted) fit()
   fitted = true
 })
+
+// Exits renamed or moved: where their dots are is read again.
+watch(
+  () => laid.value?.nodes.flatMap((n) => (n.portBoxes ? [`${n.id} ${n.portBoxes.map((p) => p.id + p.x)}`] : [])).join(),
+  async (now, was) => {
+    if (!now || !was) return
+    await nextTick()
+    updateNodeInternals(laid.value?.nodes.filter((n) => n.portBoxes).map((n) => n.id))
+  },
+)
 
 let resize: ResizeObserver | null = null
 onMounted(() => {
@@ -143,37 +163,39 @@ function onDragStop() {
 }
 
 // A line from a node's dot joins it to the node it is dropped on, on its
-// dot or anywhere on its box: the second waits for the first.
+// dot or anywhere on its box: the second waits for the first, or starts
+// from the exit whose dot it was.
 let from: string | null = null
 let joined = false
-function onConnectStart(e: { nodeId?: string }) {
-  from = e.nodeId ?? null
+const start = (id: string, handle?: string | null) => (handle ? `${id}.${handle}` : id)
+function onConnectStart(e: { nodeId?: string; handleId?: string | null }) {
+  from = e.nodeId ? start(e.nodeId, e.handleId) : null
   joined = false
 }
 function join(a: string, b: string) {
-  if (a === b || b === TRIGGER_ID) return
+  if (splitAfter(a)[0] === b || b === TRIGGER_ID) return
   joined = true
   emit('ops', [{ op: 'connect', from: a, to: b }])
 }
 function onConnect(c: Connection) {
-  if (c.source && c.target) join(c.source, c.target)
+  if (c.source && c.target) join(start(c.source, c.sourceHandle), c.target)
 }
 function onConnectEnd(e?: MouseEvent | TouchEvent) {
-  const start = from
+  const began = from
   from = null
-  if (joined || !start || !e) return
+  if (joined || !began || !e) return
   const pt = 'changedTouches' in e ? e.changedTouches[0] : e
   if (!pt) return
   const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest<HTMLElement>('.vue-flow__node')
   const to = el?.dataset.id
-  if (to) join(start, to)
+  if (to) join(began, to)
 }
 
 function onNodeClick(e: { node: Node }) {
   emit('update:selection', { kind: 'node', id: e.node.id })
 }
 function onEdgeClick(e: { edge: Edge }) {
-  emit('update:selection', { kind: 'edge', from: e.edge.source, to: e.edge.target })
+  emit('update:selection', { kind: 'edge', from: start(e.edge.source, e.edge.sourceHandle), to: e.edge.target })
 }
 /** Enter or Space on a node or a link selects it, as a click does. */
 function onKeydown(e: KeyboardEvent) {

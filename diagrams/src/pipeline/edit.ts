@@ -1,6 +1,6 @@
-import { parseDocument, isMap, isPair, isScalar, isSeq, visit, Pair, Scalar, YAMLMap, YAMLSeq, type Document } from 'yaml'
-import { readPipeline } from './read'
-import { TRIGGER_ID } from './types'
+import { parseDocument, isMap, isPair, isScalar, isSeq, visit, Pair, Scalar, YAMLMap, YAMLSeq, type Document, type Node as YamlNode } from 'yaml'
+import { readPipeline, splitAfter } from './read'
+import { CHOICE, TRIGGER_ID } from './types'
 import type { LayoutPosition } from '../edit/edit'
 
 // The pipeline editor's changes to a ```pipeline block (IMP-169, F4), on
@@ -12,7 +12,8 @@ import type { LayoutPosition } from '../edit/edit'
 //
 // `after` keeps its meaning: unset, a node waits for the one before it. An
 // operation that would change that silently writes it out: a node taken
-// away hands the nodes after it to what it waited for.
+// away hands the nodes after it to what it waited for. After a choice it is
+// always written, since it names the exit.
 
 export type PipelineOp =
   | { op: 'move'; positions: Record<string, LayoutPosition> }
@@ -26,6 +27,16 @@ export type PipelineOp =
   | { op: 'setWith'; id: string; key: string; value: unknown }
   | { op: 'setNodeField'; id: string; field: 'when' | 'unless' | 'each' | 'timeout' | 'on_error'; value: string }
   | { op: 'setRetry'; id: string; attempts?: number; backoff?: string }
+  /** An exit more of a choice, last of its cases, or its default. */
+  | { op: 'addExit'; id: string; exit?: string; fallback?: boolean }
+  /** Its name, where the nodes start from it and where the choice's exit is compared to it. */
+  | { op: 'renameExit'; id: string; exit: string; to: string }
+  /** Refused while a node starts from it. */
+  | { op: 'removeExit'; id: string; exit: string }
+  /** Its condition, and whether the run ends after it (`end`). */
+  | { op: 'setExit'; id: string; exit: string; when?: string; ends?: boolean }
+  /** An earlier (-1) or later (1) place among the cases, which are tried in order. */
+  | { op: 'moveExit'; id: string; exit: string; by: -1 | 1 }
   | {
       op: 'setTrigger'
       on?: string
@@ -57,6 +68,21 @@ const RESERVED = ['trigger', 'run', 'item', 'index']
 const text = (n: unknown): string => {
   if (isScalar(n)) return n.value === null || n.value === undefined ? '' : String(n.value)
   return typeof n === 'string' || typeof n === 'number' || typeof n === 'boolean' ? String(n) : ''
+}
+
+/** What a new choice starts with; the condition is the user's. */
+const NEW_CHOICE = { cases: [{ exit: 'yes' }], default: 'no' }
+
+/** Writes a choice's cases one a line, and its lists of exits on one, as the docs do. */
+function onOneLine(n: YamlNode) {
+  visit(n, {
+    Map: (key, m) => {
+      if (key !== null && m.has('exit')) m.flow = true
+    },
+    Seq: (_, s) => {
+      if (s.items.every(isScalar)) s.flow = true
+    },
+  })
 }
 
 interface Entry {
@@ -134,6 +160,134 @@ class Editor {
     this.touch()
   }
 
+  // --- a choice's exits ---
+
+  /** The exits of a node, in order, its default last; null when it is no choice. */
+  private exitsOf(id: string, all = this.entries()): string[] | null {
+    const e = all.find((x) => x.id === id)
+    if (!e || text(e.map.get('use', true)) !== CHOICE) return null
+    const out = this.cases(e).map((c) => text(c.get('exit', true)))
+    out.push(text(e.map.getIn(['with', 'default'], true)))
+    return out.filter(Boolean)
+  }
+
+  private cases(e: Entry): YAMLMap[] {
+    const c = e.map.getIn(['with', 'cases'], true)
+    return isSeq(c) ? c.items.filter((x) => isMap(x)) : []
+  }
+
+  /** Whether a node starts from the exit. */
+  private exitUsed(id: string, exit: string, all = this.entries()): boolean {
+    return all.some((x) => this.afterOf(x, all).includes(`${id}.${exit}`))
+  }
+
+  /** What a node after `from` writes: of a choice, the first exit nothing starts from, else the first. */
+  private startOf(from: string, all = this.entries()): string {
+    const exits = this.exitsOf(from, all)
+    if (!exits?.length) return from
+    return `${from}.${exits.find((x) => !this.exitUsed(from, x, all)) ?? exits[0]}`
+  }
+
+  private exitName(id: string, name: string): string {
+    if (!idRe.test(name)) throw new PipelineEditError(`"${name}" is no exit: lowercase letters, digits and _, starting with a letter`)
+    if (this.exitsOf(id)?.includes(name)) throw new PipelineEditError(`${id} has an exit ${name} already`)
+    return name
+  }
+
+  private choice(id: string, exit?: string): Entry {
+    const e = this.entry(id)
+    const exits = this.exitsOf(id)
+    if (!exits) throw new PipelineEditError(`${id} is not a choice`)
+    if (exit !== undefined && !exits.includes(exit)) throw new PipelineEditError(`${id} has no exit ${exit}`)
+    return e
+  }
+
+  addExit(id: string, exit?: string, fallback?: boolean) {
+    const e = this.choice(id)
+    if (fallback && text(e.map.getIn(['with', 'default'], true))) throw new PipelineEditError(`${id} has a default already`)
+    const taken = this.exitsOf(id)!
+    let name = fallback ? 'other' : 'exit'
+    for (let i = 2; taken.includes(name); i++) name = `${fallback ? 'other' : 'exit'}_${i}`
+    name = exit ? this.exitName(id, exit) : name
+    if (fallback) return this.setWith(id, 'default', name)
+    const list = e.map.getIn(['with', 'cases'], true)
+    if (!isSeq(list)) return this.setWith(id, 'cases', [{ exit: name }])
+    const last = list.items.at(-1)
+    list.items.push(this.doc.createNode({ exit: name }, { flow: !isMap(last) || !!last.flow }))
+    this.touch()
+  }
+
+  renameExit(id: string, exit: string, to: string) {
+    if (exit === to) return
+    const e = this.choice(id, exit)
+    this.exitName(id, to)
+    const w = e.map.get('with') as YAMLMap
+    for (const c of this.cases(e)) if (text(c.get('exit', true)) === exit) c.set('exit', to)
+    if (text(w.get('default', true)) === exit) w.set('default', to)
+    const end = w.get('end', true)
+    if (isSeq(end)) for (const it of end.items) if (isScalar(it) && text(it) === exit) it.value = to
+    // {{ kind.exit == "icons" }}, either way round; the name holds no
+    // character a pattern reads.
+    const compared = [new RegExp(`(\\b${id}\\.exit\\s*[=!]=\\s*["'])${exit}(?=["'])`, 'g'), new RegExp(`(["'])${exit}(?=["']\\s*[=!]=\\s*${id}\\.exit\\b)`, 'g')]
+    for (const x of this.entries()) {
+      this.renameAfter(x, (a) => (a === `${id}.${exit}` ? `${id}.${to}` : a))
+      this.inExpressions(x, (s) => compared.reduce((t, re) => t.replace(re, `$1${to}`), s))
+    }
+    this.touch()
+  }
+
+  removeExit(id: string, exit: string) {
+    const e = this.choice(id, exit)
+    if (this.exitUsed(id, exit)) throw new PipelineEditError(`a node starts from the exit ${exit}`)
+    this.setExit(id, exit, undefined, false)
+    const list = e.map.getIn(['with', 'cases'], true)
+    if (isSeq(list)) list.items = list.items.filter((c) => !isMap(c) || text(c.get('exit', true)) !== exit)
+    if (text(e.map.getIn(['with', 'default'], true)) === exit) e.map.deleteIn(['with', 'default'])
+    this.touch()
+  }
+
+  setExit(id: string, exit: string, when?: string, ends?: boolean) {
+    const e = this.choice(id, exit)
+    if (when !== undefined) {
+      const c = this.cases(e).find((x) => text(x.get('exit', true)) === exit)
+      if (c) this.setText(c, 'when', when.trim())
+    }
+    if (ends === undefined) return
+    const w = e.map.get('with') as YAMLMap
+    const cur = w.get('end', true)
+    const now = isSeq(cur) ? cur.items.map(text) : []
+    if (now.includes(exit) !== ends) this.setList(w, 'end', ends ? [...now, exit] : now.filter((x) => x !== exit))
+  }
+
+  moveExit(id: string, exit: string, by: -1 | 1) {
+    const list = this.choice(id, exit).map.getIn(['with', 'cases'], true)
+    if (!isSeq(list)) return
+    const i = list.items.findIndex((c) => isMap(c) && text(c.get('exit', true)) === exit)
+    if (i < 0 || i + by < 0 || i + by >= list.items.length) return
+    const [c] = list.items.splice(i, 1)
+    list.items.splice(i + by, 0, c)
+    this.touch()
+  }
+
+  /** Writes each entry of a node's after, when it is written, as `to` gives it. */
+  private renameAfter(x: Entry, to: (entry: string) => string) {
+    const a = x.map.get('after', true)
+    for (const it of isSeq(a) ? a.items : [a]) {
+      if (isScalar(it) && to(text(it)) !== text(it)) it.value = to(text(it))
+    }
+  }
+
+  /** Changes the {{ }} in a node's texts. */
+  private inExpressions(x: Entry, change: (expr: string) => string) {
+    visit(x.map, {
+      Scalar: (key, s) => {
+        if (key === 'key' || typeof s.value !== 'string' || !s.value.includes('{{')) return
+        const next = s.value.replace(/\{\{[^{}]*\}\}/g, change)
+        if (next !== s.value) s.value = next
+      },
+    })
+  }
+
   private fresh(base: string): string {
     const taken = new Set(this.entries().map((e) => e.id))
     // The trailing underscores go by hand: /_+$/ is quadratic on a long
@@ -153,8 +307,13 @@ class Editor {
     if (!use) throw new PipelineEditError('a node has a type')
     const nid = id && idRe.test(id) && !this.entries().some((e) => e.id === id) ? id : this.fresh(use.split('.').pop() ?? use)
     const n = this.nodesNode(true)!
+    const all = this.entries()
     const fields: Record<string, unknown> = { use }
+    if (use === CHOICE) withValues = { ...NEW_CHOICE, ...withValues }
     if (withValues && Object.keys(withValues).length) fields.with = withValues
+    const before = all.at(-1)?.id ?? ''
+    const start = this.startOf(before, all)
+    if (start !== before) fields.after = this.doc.createNode([start], { flow: true })
     // On one line like the node before it, or when it is the first; on
     // several like a node before it written so, or with settings.
     const last: unknown = n.items.at(-1)
@@ -164,10 +323,12 @@ class Editor {
       if (n.flow && n.items.length === 0) n.flow = false
       const m = this.doc.createNode({ id: nid, ...fields }) as YAMLMap
       m.flow = flow
+      if (use === CHOICE) onOneLine(m)
       n.items.push(m)
     } else {
       const m = this.doc.createNode(fields) as YAMLMap
       m.flow = flow
+      if (use === CHOICE) onOneLine(m)
       n.items.push(new Pair(this.doc.createNode(nid), m))
     }
     this.touch()
@@ -186,7 +347,8 @@ class Editor {
     for (const x of all) {
       if (x.id === id) continue
       const before = this.afterOf(x, all)
-      want.set(x.id, before.includes(id) ? [...new Set(before.flatMap((a) => (a === id ? waited : [a])))].filter((a) => a !== x.id) : before)
+      const after = (a: string) => splitAfter(a)[0] === id
+      want.set(x.id, before.some(after) ? [...new Set(before.flatMap((a) => (after(a) ? waited : [a])))].filter((a) => a !== x.id) : before)
     }
     this.nodesNode()!.items.splice(e.index, 1)
     this.touch()
@@ -200,7 +362,8 @@ class Editor {
   }
 
   connect(from: string, to: string) {
-    if (from === to) throw new PipelineEditError('a node cannot come after itself')
+    const [node, exit] = splitAfter(from)
+    if (node === to) throw new PipelineEditError('a node cannot come after itself')
     const all = this.entries()
     const e = all.find((x) => x.id === to)
     if (!e) throw new PipelineEditError(`no node ${to}`)
@@ -209,10 +372,15 @@ class Editor {
       this.setAfter(e, [])
       return
     }
-    if (!all.some((x) => x.id === from)) throw new PipelineEditError(`no node ${from}`)
+    if (!all.some((x) => x.id === node)) throw new PipelineEditError(`no node ${node}`)
+    if (exit) this.choice(node, exit)
     const after = this.afterOf(e, all)
-    if (after.includes(from)) return
-    this.setAfter(e, [...after, from])
+    const start = exit ? from : this.startOf(node, all)
+    if (after.includes(start)) return
+    // A choice the order alone put before it gives way to the exit named.
+    this.setAfter(e, [...after.filter((a) => a !== node), start])
+    // Something runs after the exit now.
+    if (start !== node) this.setExit(node, splitAfter(start)[1], undefined, false)
   }
 
   disconnect(from: string, to: string) {
@@ -247,10 +415,7 @@ class Editor {
     }
     // Its name where it is waited for, in the references to it, in layout:.
     for (const x of all) {
-      const a = x.map.get('after', true)
-      if (isSeq(a)) {
-        for (const it of a.items) if (isScalar(it) && text(it) === id) it.value = to
-      } else if (isScalar(a) && text(a) === id) a.value = to
+      this.renameAfter(x, (a) => (splitAfter(a)[0] === id ? to + a.slice(id.length) : a))
       visit(x.map, {
         Scalar: (key, s) => {
           if (key === 'key' || typeof s.value !== 'string') return
@@ -258,6 +423,10 @@ class Editor {
           if (re.test(s.value)) s.value = s.value.replace(re, `$1${to}`)
         },
       })
+      // The right side of a comparison, not a text in quotes.
+      this.inExpressions(x, (s) =>
+        s.replace(/"[^"]*"|'[^']*'|([=!]=\s*)([\w.]+)/g, (m, op?: string, ref?: string) => (ref && splitAfter(ref)[0] === id ? op + to + ref.slice(id.length) : m)),
+      )
     }
     const layout = this.root.get('layout', true)
     if (isMap(layout) && layout.has(id)) {
@@ -270,7 +439,18 @@ class Editor {
 
   setUse(id: string, use: string) {
     if (!use) throw new PipelineEditError('a node has a type')
+    const all = this.entries()
+    const was = this.exitsOf(id, all)
     this.setText(this.entry(id).map, 'use', use)
+    if (use === CHOICE && !was && !this.exitsOf(id)!.length) for (const [k, v] of Object.entries(NEW_CHOICE)) this.setWith(id, k, v)
+    if (!!was === (use === CHOICE)) return
+    // What came after the node starts from the choice's first exit now, or
+    // from the node itself when it is a choice no more.
+    const start = use === CHOICE ? `${id}.${this.exitsOf(id)![0]}` : id
+    for (const x of all) {
+      const after = this.afterOf(x, all)
+      if (after.some((a) => splitAfter(a)[0] === id)) this.setAfter(x, [...new Set(after.map((a) => (splitAfter(a)[0] === id ? start : a)))])
+    }
   }
 
   private setText(map: YAMLMap, key: string, value: string) {
@@ -283,8 +463,12 @@ class Editor {
       return
     }
     if (isScalar(cur) && text(cur) === value) return
-    if (isScalar(cur)) cur.value = value
-    else map.set(key, value)
+    if (isScalar(cur)) {
+      // Typed a key at a time, a condition had its quotes before the text it
+      // compares: single ones around the first ", instead of \".
+      if (cur.type === Scalar.QUOTE_DOUBLE && value.includes('"') && !/["\\]/.test(text(cur)) && !value.includes("'")) cur.type = Scalar.QUOTE_SINGLE
+      cur.value = value
+    } else map.set(key, value)
     this.touch()
   }
 
@@ -325,6 +509,7 @@ class Editor {
     } else {
       const n = this.doc.createNode(value)
       if (isSeq(n) && n.items.every(isScalar)) n.flow = true
+      if (text(e.map.get('use', true)) === CHOICE) onOneLine(n)
       map.set(key, n)
     }
     this.touch()
@@ -509,6 +694,21 @@ export function editPipeline(source: string, ops: PipelineOp | PipelineOp[]): Pi
         break
       case 'setTrigger':
         e.setTrigger(o)
+        break
+      case 'addExit':
+        e.addExit(o.id, o.exit, o.fallback)
+        break
+      case 'renameExit':
+        e.renameExit(o.id, o.exit, o.to)
+        break
+      case 'removeExit':
+        e.removeExit(o.id, o.exit)
+        break
+      case 'setExit':
+        e.setExit(o.id, o.exit, o.when, o.ends)
+        break
+      case 'moveExit':
+        e.moveExit(o.id, o.exit, o.by)
         break
     }
   }

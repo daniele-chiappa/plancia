@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import PipelineCanvas, { type PipelineSelection } from './PipelineCanvas.vue'
 import SchemaForm from './SchemaForm.vue'
+import ChoiceForm from './ChoiceForm.vue'
 import ExprInput from './ExprInput.vue'
 import { readPipeline } from '../pipeline/read'
 import { editPipeline, type PipelineOp } from '../pipeline/edit'
@@ -130,6 +131,13 @@ const types = computed(() => new Map(props.catalog.map((t) => [t.type, t])))
 const nodeType = computed(() => (node.value ? types.value.get(node.value.use) : undefined))
 const suggestions = computed(() => (p.value && node.value ? exprSuggestions(p.value, node.value.id, props.catalog) : []))
 const step = computed<StepState | undefined>(() => (node.value ? props.run?.steps[node.value.id] : undefined))
+
+// A choice has a form of its own: here only what it does not know.
+const settings = computed(() => {
+  const w = node.value?.with ?? {}
+  return node.value?.exits ? Object.fromEntries(Object.entries(w).filter(([k]) => !['cases', 'default', 'end'].includes(k))) : w
+})
+const taken = computed(() => (step.value?.status === 'done' ? (step.value.output as { exit?: string } | undefined)?.exit : undefined))
 
 const groups = computed(() => {
   const out = new Map<string, NodeTypeInfo[]>()
@@ -349,6 +357,7 @@ defineExpose({ undo, redo })
                 <template v-if="duration(step)"><dt>{{ words.duration }}</dt><dd>{{ duration(step) }}</dd></template>
                 <template v-if="step.waitUntil"><dt>{{ words.waitingUntil }}</dt><dd>{{ step.waitUntil }}</dd></template>
               </dl>
+              <p v-if="step.note" class="pd-pipeline__note">{{ step.note }}</p>
               <p v-if="step.error" class="pd-pipeline__error">{{ step.error }}</p>
               <template v-if="outputText(step)">
                 <h5>{{ words.output }}<small v-if="step.outputTruncated"> — {{ words.outputTruncated }}</small></h5>
@@ -356,10 +365,19 @@ defineExpose({ undo, redo })
               </template>
             </section>
 
-            <h4>{{ words.settings }}</h4>
+            <ChoiceForm
+              v-if="node.exits"
+              :pipeline="p"
+              :node="node"
+              :suggestions="suggestions"
+              :labels="words"
+              :taken="taken"
+              @ops="(ops, key) => apply(ops, key)"
+            />
+            <h4 v-if="!node.exits || Object.keys(settings).length">{{ words.settings }}</h4>
             <SchemaForm
-              :schema="nodeType?.input_schema"
-              :value="node.with"
+              :schema="node.exits ? undefined : nodeType?.input_schema"
+              :value="settings"
               :suggestions="suggestions"
               :labels="words"
               @set="(k, v) => apply([{ op: 'setWith', id: node!.id, key: k, value: v }], `with:${node!.id}:${k}`)"
@@ -385,7 +403,7 @@ defineExpose({ undo, redo })
                 <ExprInput field="unless" :value="node.unless" :suggestions="suggestions" :label="words.unless" placeholder="{{ … }}"
                   @input="(v) => apply([{ op: 'setNodeField', id: node!.id, field: 'unless', value: v }], `unless:${node!.id}`)" />
               </label>
-              <label>{{ words.each }}
+              <label v-if="!node.exits || node.each">{{ words.each }}
                 <ExprInput field="each" :value="node.each" :suggestions="suggestions" :label="words.each" placeholder="{{ … }}"
                   @input="(v) => apply([{ op: 'setNodeField', id: node!.id, field: 'each', value: v }], `each:${node!.id}`)" />
               </label>
@@ -404,7 +422,7 @@ defineExpose({ undo, redo })
                   <input class="pd-form__number" data-field="timeout" placeholder="5m" :value="node.timeout"
                     @change="apply([{ op: 'setNodeField', id: node!.id, field: 'timeout', value: value($event) }])" />
                 </label>
-                <label>{{ words.onError }}
+                <label v-if="!node.exits || node.onError">{{ words.onError }}
                   <select data-field="on_error" :value="node.onError || 'stop'" @change="apply([{ op: 'setNodeField', id: node!.id, field: 'on_error', value: value($event) === 'stop' ? '' : value($event) }])">
                     <option value="stop">{{ words.onErrorStop }}</option>
                     <option value="continue">{{ words.onErrorContinue }}</option>

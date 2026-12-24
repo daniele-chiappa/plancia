@@ -49,7 +49,7 @@ export { curved } from './layout/layout'
 
 // Pipelines of gosidian (ADR-035): read, drawn and edited (IMP-169, F4).
 export * from './pipeline/types'
-export { readPipeline, ancestors, type PipelineReadResult } from './pipeline/read'
+export { readPipeline, ancestors, splitAfter, type PipelineReadResult } from './pipeline/read'
 export { editPipeline, PipelineEditError, type PipelineOp, type PipelineEditResult } from './pipeline/edit'
 export { exprSuggestions, exprAt, completeExpr, type ExprSuggestion } from './pipeline/expr'
 export { pipelineGraph } from './pipeline/graph'

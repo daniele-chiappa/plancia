@@ -18,6 +18,9 @@ export interface Box {
 
 export interface LaidNode extends GraphNode, Box {
   lines: string[]
+  /** With ports, from the node's corner: its shape, and the ports in a row under it, ordered by where their edges go. */
+  body?: Box
+  portBoxes?: (Box & { id: string })[]
 }
 
 export interface LaidGroup extends GraphGroup, Box {}
@@ -33,6 +36,9 @@ export interface LaidEdge extends GraphEdge {
   labelH: number
   /** How far the edge bends aside, in px: two edges between the same nodes must not lie on each other. */
   bend: number
+  /** The part of a node with ports the edge starts from or arrives at, from the node's corner. */
+  fromPart?: Box
+  toPart?: Box
 }
 
 export interface Laid {
@@ -47,16 +53,21 @@ const MARGIN = 16
 const GROUP_PAD = 16
 const GROUP_LABEL = 22
 const LABEL_PAD = 6
+const PORT_H = 20
+const PORT_GAP = 6
 
 /**
  * Lays out a graph with dagre (the direction is its rankdir), then puts
  * the ids that `layout:` places where it says: x and y are the top left
  * corner, w and h the size when given. The whole drawing is moved to start
- * at a small margin from 0,0.
+ * at a small margin from 0,0. A node without ports is sized for a label at
+ * least `minLabel` px wide.
  */
-export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, LayoutPoint> = {}): Laid {
+export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, LayoutPoint> = {}, minLabel = 0): Laid {
+  const label = (t: string) => Math.max(measure(t), minLabel)
   const nodes: LaidNode[] = g.nodes.map((n) => {
-    const box = nodeSize(n.shape, wrapLabel(n.label, measure), measure)
+    if (n.ports?.length) return withPorts(n, n.ports, measure)
+    const box = nodeSize(n.shape, wrapLabel(n.label, measure), label)
     const at = fixed[n.id]
     return {
       ...n,
@@ -111,7 +122,13 @@ export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, La
       for (let i = 1; i < list.length; i++) constraints.push({ left: list[i - 1]!, right: list[i]! })
     }
   }
-  dagreLayout(dg, g.ordered ? { disableOptimalOrderHeuristic: true, constraints } : undefined)
+  // What starts from the ports of a node goes in their order, where nothing
+  // else leads to it: chains of nodes apart, so they hold no cycle.
+  for (const n of g.nodes) {
+    const alone = (n.ports ?? []).flatMap((port) => g.edges.filter((e) => e.from === n.id && e.port === port && g.edges.every((x) => x === e || x.to !== e.to)).map((e) => e.to))
+    for (let i = 1; i < alone.length; i++) constraints.push({ left: alone[i - 1]!, right: alone[i]! })
+  }
+  dagreLayout(dg, g.ordered ? { disableOptimalOrderHeuristic: true, constraints } : constraints.length ? { constraints } : undefined)
 
   const moved = new Set<string>()
   for (const n of [...nodes, ...lonely.values()]) {
@@ -152,12 +169,16 @@ export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, La
   const boxOf = (id: string): Box | undefined => byId.get(id) ?? groups.find((gr) => gr.id === id)
   const shapeOf = (id: string): NodeShape => byId.get(id)?.shape ?? 'box'
 
+  orderPorts(nodes, g.edges, byId)
+
   const edges: LaidEdge[] = []
   for (const e of g.edges) {
     const a = boxOf(e.from)
     const b = boxOf(e.to)
     const label = labels.get(e.id)
     if (!a || !b || !label) continue
+    const fromPart = byId.get(e.from)?.portBoxes?.find((p) => p.id === e.port)
+    const toPart = byId.get(e.to)?.body
     const lines = label.lines
     const de = dg.edge({ v: endpoint(e.from)!, w: endpoint(e.to)!, name: e.id }) as
       | { points?: Point[]; x?: number; y?: number }
@@ -165,19 +186,27 @@ export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, La
     const own = byId.has(e.from) && byId.has(e.to) && !moved.has(e.from) && !moved.has(e.to)
     let points: Point[]
     let labelAt: Point | null = null
-    if (own && de?.points?.length) {
+    // From a port to the next rank the edge goes straight: dagre's points
+    // aim at the middle of the node.
+    if (own && de?.points?.length && !(fromPart && de.points.length <= 3)) {
       points = de.points.map((p) => ({ x: p.x, y: p.y }))
       // dagre ends an edge on the box; a rhombus or a circle is inside it.
       if (points.length >= 2) {
-        points[0] = border(a, points[1]!, shapeOf(e.from))
-        points[points.length - 1] = border(b, points[points.length - 2]!, shapeOf(e.to))
+        if (fromPart) {
+          const p = part(a, fromPart)
+          const at = { x: p.x + p.w / 2, y: p.y + p.h }
+          points.splice(0, 1, at, { x: at.x, y: at.y + PORT_H })
+        } else {
+          points[0] = border(a, points[1]!, shapeOf(e.from))
+        }
+        points[points.length - 1] = border(part(b, toPart), points[points.length - 2]!, shapeOf(e.to))
       }
       if (lines.length > 0 && de.x !== undefined && de.y !== undefined) labelAt = { x: de.x, y: de.y }
     } else {
-      points = curved(a, b)
+      points = joined(a, b, 0, fromPart, toPart)
     }
     if (lines.length > 0 && !labelAt) labelAt = middle(points)
-    edges.push({ ...e, points, labelAt, labelLines: lines, labelW: label.w, labelH: label.h, bend: 0 })
+    edges.push({ ...e, points, labelAt, labelLines: lines, labelW: label.w, labelH: label.h, bend: 0, ...(fromPart && { fromPart }), ...(toPart && { toPart }) })
   }
   // Two or more edges between the same two nodes (either way) bend apart,
   // and those drawn from the boxes take the bend now; dagre already routed
@@ -196,13 +225,70 @@ export function layoutGraph(g: Graph, measure: Measure, fixed: Record<string, La
       const b = boxOf(e.to)!
       const own = byId.has(e.from) && byId.has(e.to) && !moved.has(e.from) && !moved.has(e.to)
       if (!own && e.from !== e.to) {
-        e.points = curved(a, b, e.bend)
+        e.points = joined(a, b, e.bend, e.fromPart, e.toPart)
         if (e.labelLines.length) e.labelAt = middle(e.points)
       }
     })
   }
 
   return place(nodes, edges, groups)
+}
+
+/** A node with ports: its shape, and under it a box for each port. */
+function withPorts(n: GraphNode, ports: string[], measure: Measure): LaidNode {
+  const shape = nodeSize(n.shape, wrapLabel(n.label, measure), measure)
+  const portBoxes = ports.map((id) => ({ id, x: 0, y: shape.h + PORT_GAP, w: Math.ceil(measure(id) + 20), h: PORT_H }))
+  const row = portBoxes.reduce((w, p) => w + p.w, PORT_GAP * (ports.length - 1))
+  const w = Math.max(shape.w, row)
+  return {
+    ...n,
+    lines: shape.lines,
+    x: 0,
+    y: 0,
+    w,
+    h: shape.h + PORT_GAP + PORT_H,
+    body: { x: (w - shape.w) / 2, y: 0, w: shape.w, h: shape.h },
+    portBoxes,
+  }
+}
+
+/** Puts the ports of each node in the order of what they lead to, from left to right, so that their edges do not cross. */
+function orderPorts(nodes: LaidNode[], edges: GraphEdge[], byId: Map<string, LaidNode>) {
+  for (const n of nodes) {
+    if (!n.portBoxes) continue
+    const middleOf = (id: string) => {
+      const xs = edges.flatMap((e) => (e.from === n.id && e.port === id ? [byId.get(e.to)] : [])).flatMap((t) => (t ? [t.x + t.w / 2] : []))
+      return xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : Infinity
+    }
+    const at = new Map(n.portBoxes.map((p) => [p.id, middleOf(p.id)]))
+    // Those that lead nowhere stay last; equal ones as written.
+    n.portBoxes.sort((a, b) => (at.get(a.id) === at.get(b.id) ? 0 : at.get(a.id)! - at.get(b.id)!))
+    let x = (n.w - n.portBoxes.reduce((w, p) => w + p.w, PORT_GAP * (n.portBoxes.length - 1))) / 2
+    for (const p of n.portBoxes) {
+      p.x = x
+      x += p.w + PORT_GAP
+    }
+  }
+}
+
+/** A part of a box, given from its corner, in the drawing; the box itself without one. */
+function part(b: Box, p?: Box): Box {
+  return p ? { x: b.x + p.x, y: b.y + p.y, w: p.w, h: p.h } : b
+}
+
+/**
+ * The points of an edge between two nodes where they are: `curved`, but from
+ * a port the edge leaves down, past the ports beside it, and arrives from
+ * above.
+ */
+export function joined(a: Box, b: Box, bend = 0, fromPart?: Box, toPart?: Box): Point[] {
+  const to = part(b, toPart)
+  if (!fromPart) return curved(a, to, bend)
+  const from = part(a, fromPart)
+  const p0 = { x: from.x + from.w / 2, y: from.y + from.h }
+  const p3 = { x: to.x + to.w / 2 + bend / 2, y: to.y }
+  const reach = Math.max(18, Math.min(80, Math.hypot(p3.x - p0.x, p3.y - p0.y) / 3))
+  return [p0, { x: p0.x, y: p0.y + reach }, { x: p3.x, y: p3.y - reach }, p3]
 }
 
 /**

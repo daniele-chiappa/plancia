@@ -41,7 +41,7 @@ export interface PipelineNode {
   id: string
   use: string
   with: Record<string, unknown>
-  /** The nodes it waits for, as the server reads them: the node before it when `after` is unset. */
+  /** The nodes it waits for, or the exits it starts from (kind.icons), as the server reads them: the node before it when `after` is unset. */
   after: string[]
   /** Whether `after` is written, or comes from the order. */
   afterWritten: boolean
@@ -51,8 +51,23 @@ export interface PipelineNode {
   retry?: PipelineRetry
   timeout: string
   onError: string
+  /** A choice's exits, in the order they are tried, its default last. */
+  exits?: PipelineExit[]
   /** The line of the YAML it starts on (1-based). */
   line: number
+}
+
+/** The node type that takes one of its exits: the nodes after it start from one, after: [kind.icons]. */
+export const CHOICE = 'choice'
+
+export interface PipelineExit {
+  name: string
+  /** The expression that takes it; '' for the default. */
+  when: string
+  /** The exit when no case is true. */
+  fallback: boolean
+  /** Listed in `end`: nothing runs after it, on purpose. */
+  ends: boolean
 }
 
 export interface Pipeline {
@@ -108,6 +123,8 @@ export interface StepState {
   started?: string
   finished?: string
   waitUntil?: string
+  /** What the page says of it beside its status: why it was skipped. */
+  note?: string
 }
 
 /** A run of the pipeline, its steps by node id. */
