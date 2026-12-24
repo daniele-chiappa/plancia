@@ -3,7 +3,7 @@
 All notable changes to this package. It follows [Semantic Versioning](https://semver.org);
 its tags are `diagrams-vX.Y.Z`.
 
-## [Unreleased]
+## [0.9.0] - 2026-12-24
 
 ### Added
 
